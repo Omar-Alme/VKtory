@@ -2,6 +2,10 @@
 
 ## Current state (2026-11-27)
 
+- Live event kinds and call entry numbers share `greenfield/vicrec/src/wire.rs` with the
+  Windows recorder. Both targets compile that definition, so one side cannot assign a number
+  independently of the other.
+
 - This file is the dated log of bringing the live bridge up (2026-11-26 to the morning of
   2026-11-27): recorder hooks, the umem page pool, standalone mode (`VICTORY_VKBACK=2`), the
   first picture, and the black world. The black world's cause was vkback reading every SRV
