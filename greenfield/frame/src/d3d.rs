@@ -383,6 +383,26 @@ mod layout {
         assert_eq!(GroupBarrier::parse(1, &bytes), expected);
     }
 
+    /// Global and buffer barriers keep every word (cases from #204).
+    #[test]
+    fn global_and_buffer_barriers_keep_every_word() {
+        use super::GroupBarrier as G;
+        fn words(w: &[u32]) -> Vec<u8> {
+            w.iter().flat_map(|x| x.to_le_bytes()).collect()
+        }
+        assert_eq!(G::parse(0, &words(&[1, 2, 3, 4])), vec![G::Global { sync: [1, 2], access: [3, 4] }]);
+        assert_eq!(
+            G::parse(2, &words(&[1, 2, 3, 4, 0x5566_7788, 0x1122_3344, 0xddee_ff00, 0x99aa_bbcc, 0x0506_0708, 0x0102_0304])),
+            vec![G::Buffer {
+                resource: 0x1122_3344_5566_7788,
+                sync: [1, 2],
+                access: [3, 4],
+                offset: 0x99aa_bbcc_ddee_ff00,
+                size: 0x0102_0304_0506_0708,
+            }]
+        );
+    }
+
     #[test]
     fn offsets_match_the_d3d12_structs() {
         assert_eq!((size_of::<IndexBufferView>(), offset_of!(IndexBufferView, size), offset_of!(IndexBufferView, format)), (16, 8, 12));
