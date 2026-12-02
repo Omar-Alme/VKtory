@@ -33,8 +33,9 @@ case "$VKTORY_CONSOLE" in
 esac
 export VKTORY_CONSOLE
 
-D=$VKTORY_RUNS/$(date +%Y%m%d-%H%M%S)
-mkdir -p "$D"
+mkdir -p -- "$VKTORY_RUNS"
+# Concurrent launches must never share logs, input commands, or a save backup name.
+D=$(mktemp -d -- "$VKTORY_RUNS/$(date +%Y%m%d-%H%M%S)-XXXXXX")
 printf '%s\n' "$VKTORY_CONSOLE" > "$D/console.txt"
 cat "$B/commit.txt" > "$D/build.txt" 2>/dev/null || true
 
@@ -96,8 +97,9 @@ rc=0
 if [ "${VKTORY_LOCK:-0}" = 1 ]; then
     export -f run autopress
     export -f run_with_save
-    export VKTORY_ROOT VKTORY_SAVE
-    export B D
+    # The lock runs the exported functions in a fresh shell. Keep the resolved
+    # launcher path and options even when they came from the sourced config.
+    export B D VKTORY_ROOT VKTORY_SAVE RUN_SECS AUTOPRESS
     "$VKTORY_ROOT/tools/lock.sh" gpu play bash -c run_with_save || rc=$?
 else
     run_with_save || rc=$?

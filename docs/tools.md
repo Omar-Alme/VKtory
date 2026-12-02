@@ -400,6 +400,8 @@ a sample is suspect: repeat without `VICTORY_STACKS` before reading it as the ti
   from the same point every time.
 - With `VKTORY_LOCK=1`, the GPU lock covers the backup and both restores, so a second
   run cannot replace the shared prefix's saves while the first run is using them.
+- Each launch creates its own timestamped run directory with a unique suffix, including when two
+  launches start in the same second. The directory name also identifies its pre-run save backup.
 
 ### Frame flight recorder: every frame of a run, the slow ones explained (frec + frames.py, boat30, boat30-2)
 - **Answers:** which frames of a run are over 33.3 ms (over ALL frames of the world window, not a steady state),
