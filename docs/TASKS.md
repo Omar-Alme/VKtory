@@ -100,6 +100,10 @@ to translate or compile new shaders are exempt and reported separately.
   Also seen in normal play (2026-11-30, own save, three minutes of free roam): 18.9 -> 14.5 fps. Most of it is the
   scene (5.5k -> 7.5k draws a frame), but the cost per draw grew too: renderer 8.5 -> 10.7 ms and GPU 8.0 -> 9.1 ms
   per 1000 draws.
+- **Measured (issue #222, step 1 done, 963df8e, RX 9070 XT, city view, 37 profiled frames):** GPU 34.2 ms a frame
+  (40.0 with barriers and descriptor copies): geometry/screen 9.2, RT/GI compute 7.2, other compute 5.6, gbuffer 3.7,
+  clears/copies 2.2, shadow maps 2.1, BVH build/sort 1.9, refit 0.5. No single pass dominates; the GPU alone is
+  above 33.3 ms there, so 30 fps also needs GPU work, not only the CPU chain (#221).
 - **Start:** `docs/SCENES.md`, `tools/frec/frames.py`, `docs/learnings/boat30.md` (method).
 
 ### Remaps during streaming: GPU binds
@@ -114,6 +118,10 @@ to translate or compile new shaders are exempt and reported separately.
   534 ms (vk.log "deferred remaps released"). Shader compilation is not a cause there: the pipeline warm-up makes the
   whole store in ~2-3 s and the runs show 8 pipeline stalls in all. So the frame-time spikes come from remaps, and this
   task plus "Remap release behind the submission thread" are what removes them.
+- **Measured (issue #205, d59b4f8, RX 9070 XT, 4K house walk, A B B A):** the existing bind merge sends ~3x fewer
+  binds, saves ~2.4 s of `vkQueueBindSparse` per 110 s and halves the remap wait per slow frame (3.7-6.0 vs 9.8-10.2
+  ms), with no change in mean fps (27.9 vs 28.0). `UMEM_LAZY_UNBIND=1` queues ~18 % fewer binds again but costs
+  0.4-0.5 fps there. Bind count alone is not the limiter in that scene.
 - **Start:** `greenfield/umem/src/` (binds, views), `crates/victory-hle/src/modules/xmem.rs`;
   `docs/learnings/boat30.md`, `docs/learnings/stream-spikes.md`.
 
@@ -157,6 +165,10 @@ to translate or compile new shaders are exempt and reported separately.
   submitting thread: #127 (one pass, block stripes, one `SLOTS` event before Execute) took `sync_heaps` from
   ~11.0 to ~5.6 ms a frame (`making` 6.9 -> ~0.8 ms) and the boat start from 25.4 to 27.9 fps, time over 33.3 ms
   -46 % (A/B/B/A, RX 9070 XT). Sending early sync rounds as they are found is still open.
+- **Measured (issue #221, 963df8e, RX 9070 XT, house walk):** in the 176 frames over 50 ms no label dominates:
+  index-slot reads at Execute 7.3 ms per slow frame, present waiting for the remapper 5.7 ms (in 32 frames only),
+  draw recording 4.1, run_list 3.7, list slot reads 2.1, fill prepare 2.0, detile 0.9. The chain has to shrink as a
+  whole; `VKB_FILL_PARTIAL=0` alone removed ~1.2 ms of fill prepare without an fps change.
 - **Start:** `crates/victory-gpu/src/descriptor/sync.rs`, `crates/victory-gpu/src/vklive.rs`,
   `greenfield/vkback/src/frec.rs`; `docs/learnings/cpu-perf-1.md`, `docs/learnings/prison30.md`.
 
@@ -601,6 +613,15 @@ to translate or compile new shaders are exempt and reported separately.
 - **Start:** `greenfield/vkback/src/slotwrite.rs`, `greenfield/vkback/src/imgview.rs`,
   `greenfield/frame/src/texture.rs` (`Source::None`), `greenfield/vkback/src/fill.rs`.
 
+### Depth finer than the console where D16_UNORM_S8_UINT is missing (ultra-low priority)
+- **Goal:** depth (and the depth twin's UAV values) quantised as the console's 16 bits on devices without
+  `D16_UNORM_S8_UINT` (NVIDIA), or a measured reason it does not matter.
+- **Known (issue #210, PR #170):** the stand-in `D32_SFLOAT_S8_UINT` keeps the bias unit, but depth tests and reads see
+  finer values, and the tiled-lighting target's twin becomes R32_SFLOAT instead of R16_UNORM, so values written
+  through its UAV are not quantised either. NVIDIA only; AMD has the format. Ultra-low priority (maintainer 2026-12-02): more
+  precise than the console, never a merge blocker.
+- **Start:** `greenfield/vkback/src/fmt.rs`, `twin.rs`.
+
 ### Silent defaults for title values
 - **Goal:** a title value outside D3D12's set fails loudly (rule 32) instead of becoming a default.
 - **Done (#82):** unknown blend factor, blend op, sampler address mode and copy footprint format now count a rule-32
@@ -900,8 +921,9 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   review (#36, 2026-12-01). Check what of it a run still reaches, then delete it (or keep only what vkback calls).
 - **Start:** `crates/victory-gpu/src/`, `crates/victory-hle/src/modules/xmem.rs` (`MEM_WRITE_WATCH`).
 
-### victory-hle's switches in the toggle inventory
-- **Goal:** every environment switch victory-hle reads is in `greenfield/tools/policy/toggles.txt` with its owner,
+### Every crate's switches in the toggle inventory
+- **Goal:** every environment switch any crate reads (victory-hle, victory-shader, victory-formats, victory-loader,
+  apps) is in `greenfield/tools/policy/toggles.txt` with its owner,
   reason and removal at its definition, and the policy test enforces it (AGENTS.md rule 2).
 - **Known:** the toggle walk in `greenfield/vkback/tests/policy.rs` covers only `greenfield` and
   `crates/victory-gpu` (`ROOTS`), so victory-hle's switches (`VICTORY_DSP_*`, `VICTORY_XMA_DUMP`,
@@ -909,7 +931,11 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
   listing one fails the test because nothing in `ROOTS` reads it (issue #65). Seen on: 2e913f9d3 (main, counted).
   Since PR #79 the walk covers victory-hle and its 28 switches are listed, so a new one can't slip in unlisted.
   Most definitions give a reason but no owner or removal condition yet.
-- **Next:** give each switch an owner and a removal condition at its definition, or delete it (rule 2). First the
+  The walk still leaves out `crates/victory-shader`, `crates/victory-formats`, `crates/victory-loader` and `apps`:
+  about 20 switches read there are not in `toggles.txt` (`VICTORY_WAVE_WHY`, `VICTORY_SHADER_OPT`,
+  `VICTORY_RDNA_FLOAT`, `VICTORY_BCPACK_TABLES`, ...), so a new one there passes the test unlisted (PR #182's
+  `VICTORY_BC7_DICTIONARY` did). A check that passes while the rule it guards is broken. Seen on: fbf3e9da3.
+- **Next:** add those crates to `ROOTS` (as PR #223 did for the size check) and list or delete what that finds. Then give each switch an owner and a removal condition at its definition, or delete it (rule 2). First the
   `ab` ones whose question looks answered (default on, `0` turns off): `VICTORY_MAP_LEAN`, `VICTORY_SECTION_WINDOW`,
   `VICTORY_INPLACE_COMMIT`, `VICTORY_PORT_CONSTANTS`, `VICTORY_DSP_CONVOLVE`. `VICTORY_DSP_GAIN` falls back to its
   default when the value does not parse, which rule 2 now forbids, and it tunes a constant (rule 9b).
@@ -1320,7 +1346,15 @@ Route today: console RDNA ISA -> victory-shader -> DXIL -> dxil-spirv -> SPIR-V 
 ### Renderer failure handling
 - **Goal:** a stopped renderer ends the process with the reason in the log and the exit code, instead of leaving the
   title waiting forever; a failed submit without device loss cannot leave a fence value that is never reached.
-- **Start:** `greenfield/wine/vkback-unix/src/lib.rs` (landings), `greenfield/vkback/src/submit.rs`.
+- **Known (issue #213, code read, seen on 963df8e):** the failed-submit half is done (`submit.rs` rolls the serial
+  back). The stopped-renderer half is open: the three panic landings in vkback-unix `lib.rs` set `STOPPED`, call
+  `maporder::stop()`, drain and log "it stops (the title goes on)"; `live_done` then returns no ready fences, and
+  victory-gpu's signaller thread only stops on `st != 0 || ret < 0`, so the title waits on fence values that are
+  never reached. An exit from the unix side would skip `unixgate::close()` (#60).
+- **Next:** the PE side reads `STOPPED` through `live_stats` and ends the process through the loader's exit path
+  (which closes the unix gate first, #64), with the reason from the log and its own exit code.
+- **Start:** `greenfield/wine/vkback-unix/src/lib.rs` (landings), `greenfield/vkback/src/submit.rs`,
+  `crates/victory-gpu/src/vklive.rs` (signaller).
 
 ### Long sessions and VRAM headroom
 - **Goal:** hours of play without VRAM pressure on the desktop.
