@@ -13,6 +13,10 @@
 
 ## Rules that came from incidents
 
+- **A lock error stops the command.** Only lock contention should wait. An invalid or unwritable
+  lock path must fail before launching the build or the measured run, since running through it would
+  make both the results and the shared GPU state unreliable.
+
 - **Every GPU or game run goes through**
   `tools/lock.sh gpu <label> <cmd>`, and runs
   `wineserver -k` inside the lock when done. Set `GPU_RUN_MSG="<what this run tests, under 60
